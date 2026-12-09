@@ -387,9 +387,9 @@ public abstract class BaseChargingDemo {
             globalQueries.shutdownNow();
         }
 
-        msg(results.tranCount + " transactions done...");
+        msg(results.sentCount + " transactions sent (" + (results.tranCount - results.sentCount) + " more skipped because the user was busy or locked)...");
 
-        long transactionsPerMs = results.tranCount / Math.max(1, System.currentTimeMillis() - startMsRun);
+        long transactionsPerMs = results.sentCount / Math.max(1, System.currentTimeMillis() - startMsRun);
         msg("processed " + transactionsPerMs + " entries per ms while doing transactions...");
 
         msg(results.inFlightCount + " events where a tx was in flight were observed");
@@ -401,8 +401,8 @@ public abstract class BaseChargingDemo {
         msg("Retries caused by concurrent changes = " + shc.getCounter(WATCH_CONFLICT));
         msg("Errors = " + shc.getCounter(CALL_ERROR));
 
-        // Failed calls don't count towards TPS
-        double tps = results.tranCount - shc.getCounter(CALL_ERROR);
+        // Count only the calls that worked: not the skipped ones, nor the failed ones
+        double tps = results.sentCount - shc.getCounter(CALL_ERROR);
         tps = tps / (System.currentTimeMillis() - startMsRun);
         tps = tps * 1000;
 
@@ -452,6 +452,7 @@ public abstract class BaseChargingDemo {
                         .currentTimeMillis()) {
 
                     ourState.startTran();
+                    results.sentCount++;
                     ourState.setStatus(UserKVState.STATUS_TRYING_TO_LOCK);
                     GetAndLockUser(mainClient, ourState, oursession);
                     results.lockCount++;
@@ -463,6 +464,7 @@ public abstract class BaseChargingDemo {
             } else if (ourState.getUserStatus() == UserKVState.STATUS_UNLOCKED) {
 
                 ourState.startTran();
+                results.sentCount++;
                 ourState.setStatus(UserKVState.STATUS_TRYING_TO_LOCK);
                 GetAndLockUser(mainClient, ourState, oursession);
                 results.lockCount++;
@@ -470,6 +472,7 @@ public abstract class BaseChargingDemo {
             } else if (ourState.getUserStatus() == UserKVState.STATUS_LOCKED) {
 
                 ourState.startTran();
+                results.sentCount++;
                 ourState.setStatus(UserKVState.STATUS_UPDATING);
 
                 if (deltaProportion > r.nextInt(101)) {
@@ -765,10 +768,11 @@ public abstract class BaseChargingDemo {
         }
 
         long elapsedTimeMs = System.currentTimeMillis() - startMsRun;
-        msg("Processed " + results.tranCount + " transactions in " + elapsedTimeMs + " milliseconds");
+        msg("Processed " + results.sentCount + " transactions in " + elapsedTimeMs + " milliseconds ("
+                + results.inFlightCount + " more skipped because the user had one in flight)");
 
-        // Failed calls don't count towards TPS
-        double tps = results.tranCount - shc.getCounter(CALL_ERROR);
+        // Count only the calls that worked: not the skipped ones, nor the failed ones
+        double tps = results.sentCount - shc.getCounter(CALL_ERROR);
         tps = tps / (elapsedTimeMs / 1000d);
 
         msg("TPS = " + tps);
@@ -821,6 +825,7 @@ public abstract class BaseChargingDemo {
             } else {
 
                 user.startTran();
+                results.sentCount++;
 
                 if (user.spendableBalance < 1000) {
 
@@ -868,6 +873,7 @@ public abstract class BaseChargingDemo {
      */
     private static class KVResults {
         long tranCount = 0;
+        long sentCount = 0;
         long inFlightCount = 0;
         long lockCount = 0;
         long contestedLockCount = 0;
@@ -877,6 +883,7 @@ public abstract class BaseChargingDemo {
 
         void add(KVResults other) {
             tranCount += other.tranCount;
+            sentCount += other.sentCount;
             inFlightCount += other.inFlightCount;
             lockCount += other.lockCount;
             contestedLockCount += other.contestedLockCount;
@@ -891,12 +898,14 @@ public abstract class BaseChargingDemo {
      */
     private static class TransactionResults {
         long tranCount = 0;
+        long sentCount = 0;
         long inFlightCount = 0;
         long addCreditCount = 0;
         long reportUsageCount = 0;
 
         void add(TransactionResults other) {
             tranCount += other.tranCount;
+            sentCount += other.sentCount;
             inFlightCount += other.inFlightCount;
             addCreditCount += other.addCreditCount;
             reportUsageCount += other.reportUsageCount;
