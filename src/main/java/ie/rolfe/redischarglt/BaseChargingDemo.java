@@ -72,6 +72,9 @@ public abstract class BaseChargingDemo {
     private static final int MAX_WATCH_RETRIES = 10;
     public static SafeHistogramCache shc = SafeHistogramCache.getInstance();
 
+    // Calls that failed with an exception
+    static final String CALL_ERROR = "CALL_ERROR";
+
     /**
      * Print a formatted message.
      *
@@ -396,8 +399,10 @@ public abstract class BaseChargingDemo {
         msg(results.fullUpdate + " full updates");
         msg(results.deltaUpdate + " delta updates");
         msg("Retries caused by concurrent changes = " + shc.getCounter(WATCH_CONFLICT));
+        msg("Errors = " + shc.getCounter(CALL_ERROR));
 
-        double tps = results.tranCount;
+        // Failed calls don't count towards TPS
+        double tps = results.tranCount - shc.getCounter(CALL_ERROR);
         tps = tps / (System.currentTimeMillis() - startMsRun);
         tps = tps * 1000;
 
@@ -525,6 +530,7 @@ public abstract class BaseChargingDemo {
 
             shc.reportLatency(BaseChargingDemo.KV_GET, startMs, "KV Get time", 2000);
         } catch (Exception e) {
+            shc.incCounter(CALL_ERROR);
             e.printStackTrace();
             userKVState.setLockId(NO_SESSION);
         }
@@ -558,6 +564,7 @@ public abstract class BaseChargingDemo {
 
             shc.reportLatency(BaseChargingDemo.KV_PUT, startMs, "KV Put time", 2000);
         } catch (Exception e) {
+            shc.incCounter(CALL_ERROR);
             e.printStackTrace();
         }
 
@@ -760,7 +767,8 @@ public abstract class BaseChargingDemo {
         long elapsedTimeMs = System.currentTimeMillis() - startMsRun;
         msg("Processed " + results.tranCount + " transactions in " + elapsedTimeMs + " milliseconds");
 
-        double tps = results.tranCount;
+        // Failed calls don't count towards TPS
+        double tps = results.tranCount - shc.getCounter(CALL_ERROR);
         tps = tps / (elapsedTimeMs / 1000d);
 
         msg("TPS = " + tps);
@@ -769,6 +777,7 @@ public abstract class BaseChargingDemo {
         msg("Report Usage calls = " + results.reportUsageCount);
         msg("Skipped because transaction was in flight = " + results.inFlightCount);
         msg("Retries caused by concurrent changes = " + shc.getCounter(WATCH_CONFLICT));
+        msg("Errors = " + shc.getCounter(CALL_ERROR));
 
         reportRunLatencyStats(tpMs, tps);
 
@@ -913,6 +922,7 @@ public abstract class BaseChargingDemo {
             }
 
         } catch (Exception e) {
+            shc.incCounter(CALL_ERROR);
             e.printStackTrace();
         }
     }
@@ -939,6 +949,7 @@ public abstract class BaseChargingDemo {
             }
 
         } catch (Exception e) {
+            shc.incCounter(CALL_ERROR);
             e.printStackTrace();
         }
     }
